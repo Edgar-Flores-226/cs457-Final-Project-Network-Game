@@ -14,6 +14,7 @@ Usage:
 import argparse
 import logging
 import socket
+import struct
 import sys
 from typing import Dict, List, Optional
 
@@ -199,6 +200,21 @@ class GameClient:
         except SOCKET_ERRORS:
             pass
 
+    def abort_connection(self) -> None:
+        """Drop the connection abruptly: NO DISCONNECT message is sent.
+
+        Ctrl+C means "my connection broke", not "I resign".  SO_LINGER with
+        a zero timeout makes close() send a TCP RST, so the server sees a
+        ConnectionResetError and holds our seat for the grace period.  Only
+        typing q (a real DISCONNECT) forfeits immediately.
+        """
+        try:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                                 struct.pack("ii", 1, 0))
+        except OSError:
+            pass
+        self.sock.close()
+
     # --- main loop --------------------------------------------------------
     def run(self) -> int:
         """Play until GAME_OVER.  Returns the process exit code."""
@@ -362,8 +378,9 @@ def main(argv=None) -> int:
     try:
         return client.run()
     except KeyboardInterrupt:
-        say("\nInterrupted - disconnecting.")
-        client.quit_quietly()
+        say("\nInterrupted - connection dropped (no quit message sent).")
+        client.abort_connection()
+        client.say_rejoin_hint()
         return 130
     except (FrameError, ProtocolError) as exc:
         say(f"\n[ERROR] Bad data from the server: {exc}")
