@@ -227,19 +227,23 @@ class MoveTests(ServerTestCase):
         self.p1.expect_error("OUT_OF_TURN")  # 2nd: turn already passed
         self.p2.expect("STATE_UPDATE")
 
-    def test_frame_too_large_is_fatal_and_forfeits(self):
+    def test_frame_too_large_is_fatal_then_grace_then_forfeit(self):
+        self.set_grace(0.5)
         self.p1.send_raw(b"\xff\xff\xff\xff")
         self.p1.expect_error("FRAME_TOO_LARGE", fatal=True)
-        over = self.p2.expect("GAME_OVER")
+        self.p2.expect_notice()  # opponent is told; game is held
+        over = self.p2.expect("GAME_OVER")  # nobody came back in time
         self.assertEqual(over["payload"]["result"], "FORFEIT")
         self.assertEqual(over["payload"]["winner"], "Player_2")
 
     def test_stalled_body_times_out(self):
+        self.set_grace(0.5)
         old = framing.BODY_TIMEOUT_S
         framing.BODY_TIMEOUT_S = 0.4
         self.addCleanup(setattr, framing, "BODY_TIMEOUT_S", old)
         self.p1.send_raw((50).to_bytes(4, "big") + b"partial")
         self.p1.expect_error("FRAME_TIMEOUT", fatal=True)
+        self.p2.expect_notice()
         self.assertEqual(self.p2.expect("GAME_OVER")["payload"]["result"],
                          "FORFEIT")
 
@@ -313,16 +317,22 @@ class GameEndTests(ServerTestCase):
         self.assertEqual(srv.server.scoreboard["Bob"]["losses"], 1)
 
     def test_abrupt_close_without_disconnect_message(self):
+        self.set_grace(0.5)
         p1, p2 = self.start_game("Alice", "Bob")
         play_move(p1, p2, 3)
         p1.close()  # FIN, no DISCONNECT frame (Player 1 is mid-game)
-        over = p2.expect("GAME_OVER")
+        p2.expect_notice("Player_1 (Alice) disconnected")
+
+        over = p2.expect("GAME_OVER")  # grace period ran out
         self.assertEqual(over["payload"]["result"], "FORFEIT")
         self.assertEqual(over["payload"]["winner"], "Player_2")
 
     def test_connection_reset_is_handled(self):
+        self.set_grace(0.5)
         p1, p2 = self.start_game("Alice", "Bob")
         p2.abort()  # TCP RST, like kill -9 / pulled cable
+
+        p1.expect_notice("Player_2 (Bob) disconnected")
         over = p1.expect("GAME_OVER")
         self.assertEqual(over["payload"]["result"], "FORFEIT")
         self.assertEqual(over["payload"]["winner"], "Player_1")
@@ -337,8 +347,10 @@ class GameEndTests(ServerTestCase):
         a, b = self.start_game("Carol", "Dave")  # fresh match works
         self.assertEqual(a.player_id, "Player_1")
 
-    def test_both_players_dropping_scores_only_once(self):
-        # Race R6: two threads notice the end at about the same time.
+    def test_both_players_dropping_abandons_without_scoring(self):
+        # Race R6: both threads notice a drop at about the same time.  With
+        # nobody left to award a win to, the game is abandoned unscored.
+        self.set_grace(0.5)
         p1, p2 = self.start_game("Alice", "Bob")
         barrier = threading.Barrier(2)
 
@@ -351,10 +363,11 @@ class GameEndTests(ServerTestCase):
         for t in threads:
             t.start()
         for t in threads:
+
             t.join()
-        self.assertTrue(self.wait_until(lambda: srv.server.session is None))
-        total = sum(r["wins"] for r in srv.server.scoreboard.values())
-        self.assertEqual(total, 1)  # exactly one game was scored
+        self.assertTrue(self.wait_until(lambda: srv.server.session is None,
+                                        timeout=5))
+        self.assertEqual(srv.server.scoreboard, {})  # nobody was scored
 
 
 class ConcurrencyTests(ServerTestCase):

@@ -8,7 +8,8 @@ from typing import Any, Dict, List, Optional
 
 from protocol import (
     CONNECT, DISCONNECT, ERROR, ERROR_CODES, GAME_OVER, GAME_START,
-    LOBBY_WAIT, MOVE, PROTOCOL_VERSION, SERVER_ID, STATE_UPDATE, UNASSIGNED,
+    LOBBY_WAIT, MOVE, PROTOCOL_VERSION, SERVER_ID, STATE_RESUME,
+    STATE_UPDATE, UNASSIGNED,
 )
 
 Message = Dict[str, Any]
@@ -62,6 +63,42 @@ def build_state_update(board: List[str], last_player: str, row: int,
         "last_move": {"player_id": last_player, "row": row, "col": col},
         "next_turn": next_turn,
         "move_number": move_number,
+    })
+
+
+def build_status_update(board: List[str], last_move: Optional[Message],
+                        next_turn: str, move_number: int,
+                        notice: str) -> Message:
+    """STATE_UPDATE that carries a human-readable notice (Sprint 5).
+
+    Sent to the remaining player when the opponent drops.  The board is
+    unchanged; last_move is the most recent real move, or None.
+    """
+    return _envelope(STATE_UPDATE, SERVER_ID, {
+        "board": board,
+        "last_move": last_move,
+        "next_turn": next_turn,
+        "move_number": move_number,
+        "notice": notice,
+    })
+
+
+def build_state_resume(you: str, symbol: str, opponent_alias: str,
+                       board: List[str], scores: Dict[str, int],
+                       next_turn: str, move_number: int,
+                       last_move: Optional[Message],
+                       opponent_connected: bool) -> Message:
+    """Full game snapshot sent to a player after a (re)connection."""
+    return _envelope(STATE_RESUME, SERVER_ID, {
+        "you": you,
+        "symbol": symbol,
+        "opponent_alias": opponent_alias,
+        "board": board,
+        "scores": scores,
+        "next_turn": next_turn,
+        "move_number": move_number,
+        "last_move": last_move,
+        "opponent_connected": opponent_connected,
     })
 
 

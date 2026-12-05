@@ -22,6 +22,7 @@ class State(Enum):
     PLAYER_TURN = auto()
     EVALUATE_MOVE = auto()
     FORFEIT_HANDLING = auto()
+    WAITING_RECONNECT = auto()  # Sprint 5: a player dropped
     GAME_OVER = auto()
     CLEANUP = auto()
 
@@ -30,17 +31,22 @@ class IllegalTransition(Exception):
     """Raised if code tries a transition the FSM does not allow."""
 
 
-# (from_state, to_state) -> the transition IDs (T1-T15) that may use it.
+# (from_state, to_state) -> the transition IDs that may use it.
 # T1-T4 and T15 involve the server-level lobby and are logged by server.py.
+# T16-T20 are the Sprint 5 reconnect transitions.
 ALLOWED_TRANSITIONS: Dict[Tuple[State, State], FrozenSet[str]] = {
     (State.GAME_START, State.PLAYER_TURN): frozenset({"T5"}),
     (State.GAME_START, State.FORFEIT_HANDLING): frozenset({"T12"}),
     (State.PLAYER_TURN, State.EVALUATE_MOVE): frozenset({"T6"}),
     (State.PLAYER_TURN, State.PLAYER_TURN): frozenset({"T7"}),
     (State.PLAYER_TURN, State.FORFEIT_HANDLING): frozenset({"T11"}),
+    (State.PLAYER_TURN, State.WAITING_RECONNECT): frozenset({"T16"}),
     (State.EVALUATE_MOVE, State.PLAYER_TURN): frozenset({"T8", "T9"}),
     (State.EVALUATE_MOVE, State.GAME_OVER): frozenset({"T10"}),
-    (State.EVALUATE_MOVE, State.FORFEIT_HANDLING): frozenset({"T12"}),
+    (State.WAITING_RECONNECT, State.PLAYER_TURN): frozenset({"T17"}),
+    (State.WAITING_RECONNECT, State.FORFEIT_HANDLING): frozenset({"T18"}),
+    (State.WAITING_RECONNECT, State.WAITING_RECONNECT): frozenset({"T19"}),
+    (State.WAITING_RECONNECT, State.GAME_OVER): frozenset({"T20"}),
     (State.FORFEIT_HANDLING, State.GAME_OVER): frozenset({"T13"}),
     (State.GAME_OVER, State.CLEANUP): frozenset({"T14"}),
 }
@@ -95,6 +101,8 @@ class GameSession:
         self.move_number = 0
         self.state = State.GAME_START  # created by transition T4
         self.winning_cells: List[List[int]] = []
+        # most recent real move {"player_id", "row", "col"}, or None
+        self.last_move: Optional[Dict[str, Any]] = None
 
     # --- FSM engine -------------------------------------------------------
     def transition(self, new_state: State, tid: str) -> None:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Connect Four network client (C4P v1) - Sprint 3 implementation.
+"""Connect Four network client (C4P v1) - Sprints 3 and 5.
 
 The client is deliberately simple and single-threaded: the game is strictly
 turn-based, so it either prompts for a move (your turn) or blocks waiting
@@ -21,8 +21,8 @@ from cli import alias_arg, hostname_arg, port_number
 from framing import FrameError, read_frame, send_frame
 from messages import build_connect, build_disconnect, build_move
 from protocol import (COLS, ERROR, GAME_OVER, GAME_START, LOBBY_WAIT,
-                      STATE_UPDATE, ProtocolError, parse_message,
-                      validate_server_message)
+                      STATE_RESUME, STATE_UPDATE, ProtocolError,
+                      parse_message, validate_server_message)
 
 CONNECT_TIMEOUT_S = 10
 
@@ -169,6 +169,15 @@ class GameClient:
         self.aliases: Dict[str, str] = {}  # player_id -> alias
         self.my_turn = False
         self.move_pending = False  # sent a MOVE, awaiting the server reply
+        self.opponent_away = False  # opponent dropped; game is paused
+        self.rejoin_hint = ""  # how to rejoin if OUR connection drops
+
+    def say_rejoin_hint(self) -> None:
+        """If we were mid-game, tell the player how to come back."""
+        if self.my_id is not None and self.rejoin_hint:
+            say("Your seat is held for a short time. To rejoin the game, "
+                "run:")
+            say(f"  {self.rejoin_hint}")
 
     # --- network ----------------------------------------------------------
     def receive(self) -> Optional[dict]:
@@ -209,6 +218,7 @@ class GameClient:
             msg = self.receive()
             if msg is None:
                 say("\n[ERROR] The server closed the connection.")
+                self.say_rejoin_hint()
                 return 1
             exit_code = self.handle(msg)
             if exit_code is not None:
@@ -225,6 +235,8 @@ class GameClient:
             self.on_game_start(payload)
         elif msg_type == STATE_UPDATE:
             self.on_state_update(payload)
+        elif msg_type == STATE_RESUME:
+            self.on_state_resume(payload)
         elif msg_type == ERROR:
             return self.on_error(payload)
         elif msg_type == GAME_OVER:
@@ -245,6 +257,11 @@ class GameClient:
         self.update_turn(payload["first_turn"])
 
     def on_state_update(self, payload: dict) -> None:
+        if payload.get("notice"):  # e.g. "opponent disconnected"
+            say(f"\n*** {payload['notice']} ***")
+            self.opponent_away = True
+            self.my_turn = False  # the game is paused until they return
+            return
         self.move_pending = False
         last = payload["last_move"]
         who = ("You" if last["player_id"] == self.my_id
@@ -253,6 +270,32 @@ class GameClient:
             f"(move {payload['move_number']}).")
         say(render_board(payload["board"]))
         self.update_turn(payload["next_turn"])
+
+    def on_state_resume(self, payload: dict) -> None:
+        """Full snapshot after a reconnect (ours or the opponent's)."""
+        rejoined = self.my_id is None  # first message on a new process
+        self.my_id = payload["you"]
+        self.symbol = payload["symbol"]
+        self.opponent_id = "Player_2" if self.my_id == "Player_1" \
+            else "Player_1"
+        self.aliases = {self.my_id: self.alias,
+                        self.opponent_id: payload["opponent_alias"]}
+        self.move_pending = False
+        self.opponent_away = not payload["opponent_connected"]
+        if rejoined:
+            say(f"\n=== Reconnected! You are {self.my_id} "
+                f"({self.symbol}) vs {payload['opponent_alias']} - "
+                f"your game continues (move {payload['move_number']}). ===")
+        else:
+            say(f"\n=== {payload['opponent_alias']} reconnected - "
+                "the game resumes. ===")
+        say(render_board(payload["board"]))
+        self.print_scores(payload["scores"])
+        if self.opponent_away:
+            self.my_turn = False
+            say(f"Waiting for {payload['opponent_alias']} to reconnect...")
+        else:
+            self.update_turn(payload["next_turn"])
 
     def update_turn(self, next_turn: str) -> None:
         """Set whose turn it is and print the turn status line."""
@@ -267,7 +310,8 @@ class GameClient:
             return 1
         if self.move_pending:  # rejected move: the turn was NOT passed
             self.move_pending = False
-            self.my_turn = True
+            if not self.opponent_away:  # paused: wait for STATE_RESUME
+                self.my_turn = True
         return None
 
     def on_game_over(self, payload: dict) -> None:
@@ -313,6 +357,8 @@ def main(argv=None) -> int:
     say(f"Connected to {args.hostname} ({server_ip}:{args.port}).")
 
     client = GameClient(sock, alias)
+    client.rejoin_hint = (f"python3 client.py -i {args.hostname} "
+                          f"-p {args.port} -a {alias}")
     try:
         return client.run()
     except KeyboardInterrupt:
@@ -324,6 +370,7 @@ def main(argv=None) -> int:
         return 1
     except SOCKET_ERRORS as exc:
         say(f"\n[ERROR] Lost connection to the server: {exc}")
+        client.say_rejoin_hint()
         return 1
     finally:
         sock.close()

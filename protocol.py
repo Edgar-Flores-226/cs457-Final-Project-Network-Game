@@ -1,5 +1,7 @@
 """C4P v1 constants, error codes, and message validation.
 
+Sprint 5 adds STATE_RESUME and an optional notice on STATE_UPDATE.
+
 Specification: docs/protocol_blueprint.md, Sections 3-6.  Only the message
 types, field names and error codes defined there are used here.
 """
@@ -22,13 +24,14 @@ LOBBY_WAIT = "LOBBY_WAIT"
 GAME_START = "GAME_START"
 MOVE = "MOVE"
 STATE_UPDATE = "STATE_UPDATE"
+STATE_RESUME = "STATE_RESUME"  # Sprint 5: sent after a reconnect
 ERROR = "ERROR"
 DISCONNECT = "DISCONNECT"
 GAME_OVER = "GAME_OVER"
 
 CLIENT_TYPES = frozenset({CONNECT, MOVE, DISCONNECT})
 SERVER_TYPES = frozenset(
-    {LOBBY_WAIT, GAME_START, STATE_UPDATE, ERROR, GAME_OVER}
+    {LOBBY_WAIT, GAME_START, STATE_UPDATE, STATE_RESUME, ERROR, GAME_OVER}
 )
 
 # --- error codes: code -> is the error fatal (connection will be closed)? --
@@ -83,6 +86,20 @@ def valid_board(board: Any) -> bool:
         and set(row) <= {EMPTY, "X", "O"}
         for row in board
     )
+
+
+def valid_last_move(value: Any) -> bool:
+    """last_move is null (no move yet) or {player_id, row, col}."""
+    if value is None:
+        return True
+    return (isinstance(value, dict) and value.get("player_id") in PLAYER_IDS
+            and is_int(value.get("row")) and is_int(value.get("col")))
+
+
+def valid_scores(value: Any) -> bool:
+    """scores maps both seats to integer win counts."""
+    return (isinstance(value, dict)
+            and all(is_int(value.get(pid)) for pid in PLAYER_IDS))
 
 
 # --- parsing and validation -----------------------------------------------
@@ -164,13 +181,25 @@ def validate_server_message(msg: Dict[str, Any]) -> None:
         _require(payload, "board", valid_board, "a 6x7 board")
     elif msg_type == STATE_UPDATE:
         _require(payload, "board", valid_board, "a 6x7 board")
-        last = _require(payload, "last_move", lambda v: isinstance(v, dict),
-                        "an object")
-        if not (is_pid(last.get("player_id")) and is_int(last.get("row"))
-                and is_int(last.get("col"))):
-            raise ProtocolError("SCHEMA_VIOLATION", "bad 'last_move'")
+        _require(payload, "last_move", valid_last_move,
+                 "null or {player_id, row, col}")
         _require(payload, "next_turn", is_pid, "Player_1 or Player_2")
         _require(payload, "move_number", is_int, "an int")
+        if "notice" in payload and not isinstance(payload["notice"], str):
+            raise ProtocolError("SCHEMA_VIOLATION", "'notice' must be text")
+    elif msg_type == STATE_RESUME:
+        _require(payload, "you", is_pid, "Player_1 or Player_2")
+        _require(payload, "symbol", lambda v: v in ("X", "O"), "X or O")
+        _require(payload, "opponent_alias", lambda v: isinstance(v, str),
+                 "a string")
+        _require(payload, "board", valid_board, "a 6x7 board")
+        _require(payload, "scores", valid_scores, "both seats' win counts")
+        _require(payload, "next_turn", is_pid, "Player_1 or Player_2")
+        _require(payload, "move_number", is_int, "an int")
+        _require(payload, "last_move", valid_last_move,
+                 "null or {player_id, row, col}")
+        _require(payload, "opponent_connected",
+                 lambda v: isinstance(v, bool), "a bool")
     elif msg_type == ERROR:
         _require(payload, "code", lambda v: isinstance(v, str), "a string")
         _require(payload, "message", lambda v: isinstance(v, str),

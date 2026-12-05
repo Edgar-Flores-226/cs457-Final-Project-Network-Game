@@ -140,5 +140,69 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(msg["payload"], {"col": 3})
 
 
+class Sprint5ProtocolTests(unittest.TestCase):
+    """STATE_RESUME and the optional STATE_UPDATE notice."""
+
+    BOARD = ["......."] * 6
+    SCORES = {"Player_1": 1, "Player_2": 0}
+
+    def resume(self, **override):
+        msg = messages.build_state_resume(
+            "Player_2", "O", "Alice", self.BOARD, self.SCORES,
+            "Player_2", 3, {"player_id": "Player_1", "row": 5, "col": 3},
+            True)
+        msg["payload"].update(override)
+        return json.loads(json.dumps(msg))
+
+    def test_valid_state_resume(self):
+        validate_server_message(self.resume())
+
+    def test_state_resume_allows_null_last_move(self):
+        validate_server_message(self.resume(last_move=None))
+
+    def test_state_resume_requires_every_field(self):
+        for key in ("you", "symbol", "opponent_alias", "board", "scores",
+                    "next_turn", "move_number", "last_move",
+                    "opponent_connected"):
+            msg = self.resume()
+            del msg["payload"][key]
+            self.assertEqual(code_of(validate_server_message, msg),
+                             "SCHEMA_VIOLATION", key)
+
+    def test_state_resume_field_types(self):
+        for key, bad in (("opponent_connected", "yes"),
+                         ("scores", {"Player_1": 1}),
+                         ("board", ["x"]), ("next_turn", "Player_3"),
+                         ("move_number", True)):
+            self.assertEqual(
+                code_of(validate_server_message, self.resume(**{key: bad})),
+                "SCHEMA_VIOLATION", key)
+
+    def test_state_resume_is_not_a_client_message(self):
+        msg = self.resume()
+        self.assertEqual(code_of(validate_client_message, msg),
+                         "UNKNOWN_MSG_TYPE")
+
+    def test_status_update_with_notice_is_valid(self):
+        msg = messages.build_status_update(
+            self.BOARD, None, "Player_1", 0, "Player_2 disconnected")
+        validate_server_message(json.loads(json.dumps(msg)))
+        self.assertEqual(msg["payload"]["notice"], "Player_2 disconnected")
+
+    def test_notice_must_be_text(self):
+        msg = messages.build_status_update(
+            self.BOARD, None, "Player_1", 0, "x")
+        msg["payload"]["notice"] = 5
+        self.assertEqual(code_of(validate_server_message, msg),
+                         "SCHEMA_VIOLATION")
+
+    def test_plain_state_update_still_requires_last_move(self):
+        msg = messages.build_state_update(
+            self.BOARD, "Player_1", 5, 3, "Player_2", 1)
+        del msg["payload"]["last_move"]
+        self.assertEqual(code_of(validate_server_message, msg),
+                         "SCHEMA_VIOLATION")
+
+
 if __name__ == "__main__":
     unittest.main()

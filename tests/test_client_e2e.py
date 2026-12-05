@@ -33,15 +33,17 @@ class EndToEndTests(unittest.TestCase):
             pass
         self.listener.close()
 
-    def start_client(self, alias, moves):
+    def start_client(self, alias, moves, keep_stdin_open=False):
         proc = subprocess.Popen(
             [sys.executable, "-u", os.path.join(ROOT, "client.py"),
              "-i", "localhost", "-p", str(self.port), "-a", alias],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True)
         proc.stdin.write("".join(m + "\n" for m in moves))
-        proc.stdin.close()
-        proc.stdin = None  # we closed it ourselves; communicate() must not
+        proc.stdin.flush()
+        if not keep_stdin_open:
+            proc.stdin.close()
+            proc.stdin = None  # closed by us; communicate() must not
         self.procs.append(proc)
         return proc
 
@@ -111,6 +113,66 @@ class EndToEndTests(unittest.TestCase):
              "127.0.0.1", "-p", str(port), "-a", "Alice"],
             capture_output=True, text=True, timeout=20,
             stdin=subprocess.DEVNULL)
+
+    def test_killed_client_rejoins_and_the_game_finishes(self):
+        """The Sprint 5 scenario: kill Bob's client mid-game, then run
+        client.py again with the same alias and finish the game."""
+        alice = self.start_client("Alice", ["4"] * 4)
+        end = time.time() + 5
+        while srv.server.lobby is None and time.time() < end:
+            time.sleep(0.02)
+        bob = self.start_client("Bob", ["5"], keep_stdin_open=True)
+        lines = []
+        reader = threading.Thread(
+            target=lambda: [lines.append(ln) for ln in bob.stdout],
+            daemon=True)
+        reader.start()
+        # Bob plays one move, then sits at the prompt for his 2nd turn.
+        end = time.time() + 10
+        while (sum("Your Turn" in ln for ln in lines) < 2
+               and time.time() < end):
+            time.sleep(0.05)
+        self.assertGreaterEqual(sum("Your Turn" in ln for ln in lines), 2)
+        bob.kill()  # window closed / network dropped: no DISCONNECT sent
+        bob.wait()
+        reader.join(2)
+
+        end = time.time() + 5
+        while (srv.server.session is None
+               or srv.server.session.state != srv.State.WAITING_RECONNECT):
+            self.assertLess(time.time(), end, "server never held the game")
+            time.sleep(0.05)
+
+        bob2 = self.start_client("Bob", ["5", "5"])  # same alias, re-run
+        out_a = alice.communicate(timeout=20)[0]
+        out_b = bob2.communicate(timeout=20)[0]
+        self.assertEqual((alice.returncode, bob2.returncode), (0, 0))
+        self.assertIn("disconnected. Waiting for reconnect", out_a)
+        self.assertIn("Bob reconnected - the game resumes", out_a)
+        self.assertIn("You WIN!", out_a)
+        self.assertIn("Reconnected! You are Player_2 (O)", out_b)
+        self.assertIn("You lose", out_b)
+        self.assertNotIn("Traceback", out_a + out_b)
+
+    def test_client_explains_how_to_rejoin_after_a_drop(self):
+        from framing import encode_frame
+        from messages import build_game_start
+
+        def start_then_hang_up(conn):
+            conn.recv(4096)
+            start = build_game_start(
+                "Player_1", "X", "Bob", ["......."] * 6)
+            start["payload"]["first_turn"] = "Player_2"  # client must wait
+            conn.sendall(encode_frame(start))
+            time.sleep(0.2)
+            conn.close()
+
+        r = self.run_client_against(start_then_hang_up)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("To rejoin the game", r.stdout)
+        self.assertIn("client.py -i 127.0.0.1 -p", r.stdout)
+        self.assertIn("-a Alice", r.stdout)
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
 
     def test_server_closing_connection_is_handled(self):
         def read_connect_then_close(conn):

@@ -60,6 +60,13 @@ class RawClient:
         assert msg["payload"]["fatal"] is fatal, msg
         return msg
 
+    def expect_notice(self, text="disconnected"):
+        """A STATE_UPDATE that carries a notice (opponent dropped)."""
+        msg = self.expect("STATE_UPDATE")
+        notice = msg["payload"].get("notice", "")
+        assert text in notice, msg
+        return msg
+
     def expect_eof(self):
         assert self.recv() is None, "expected the server to close"
 
@@ -128,6 +135,18 @@ class ServerTestCase(unittest.TestCase):
             start = client.expect("GAME_START")
             client.player_id = start["payload"]["you"]
         return p1, p2
+
+    def set_grace(self, seconds):
+        """Shorten the reconnect grace period for this test."""
+        old = srv.RECONNECT_GRACE_S
+        srv.RECONNECT_GRACE_S = seconds
+        self.addCleanup(setattr, srv, "RECONNECT_GRACE_S", old)
+
+    def reconnect(self, alias):
+        """Open a NEW connection and send CONNECT with an old alias."""
+        client = self.client(alias)
+        client.connect()
+        return client
 
     def wait_until(self, predicate, timeout=TIMEOUT):
         end = time.time() + timeout

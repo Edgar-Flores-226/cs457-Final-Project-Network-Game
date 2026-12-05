@@ -1,0 +1,287 @@
+Connect Four - Sprint 5 stateful reconnect demonstration
+Generated: 2026-12-03 05:11:23 (localhost, port 18081)
+Python 3.12.3
+Exit codes: Alice=0 Bob(re-run)=0 Bob(first run)=-9 (killed on purpose)
+Scenario: Alice and Bob play; Bob's client is killed at his second
+turn; Bob re-runs client.py with the same alias and the game
+resumes with the same board, turn and scores.
+ 
+======================================================================
+CLIENT 1 SESSION (Alice, Player_1) - never restarted
+======================================================================
+Connected to localhost (127.0.0.1:18081).
+Connected as Alice. Waiting for Player 2 to connect...
+=== Game started! You are Player_1 (X) vs Bob ===
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  +---------------+
+>>> Your Turn <<<
+Enter column (1-7) or q to quit: 4
+You played column 4 (move 1).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  +---------------+
+Waiting for Player_2 (Bob) to move...
+Bob played column 5 (move 2).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X O . . |
+  +---------------+
+>>> Your Turn <<<
+Enter column (1-7) or q to quit: 4
+You played column 4 (move 3).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  | . . . X O . . |
+  +---------------+
+Waiting for Player_2 (Bob) to move...
+*** Player_2 (Bob) disconnected. Waiting for reconnect (60 s)... ***
+=== Bob reconnected - the game resumes. ===
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  | . . . X O . . |
+  +---------------+
+================ SCORES ================
+ Alice (Player_1, X) : 0 wins
+ Bob   (Player_2, O) : 0 wins
+========================================
+Waiting for Player_2 (Bob) to move...
+Bob played column 5 (move 4).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  +---------------+
+>>> Your Turn <<<
+Enter column (1-7) or q to quit: 4
+You played column 4 (move 5).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  +---------------+
+Waiting for Player_2 (Bob) to move...
+Bob played column 5 (move 6).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  +---------------+
+>>> Your Turn <<<
+Enter column (1-7) or q to quit: 4
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  +---------------+
+*** GAME OVER: You WIN! ***
+================ SCORES ================
+ Alice (Player_1, X) : 1 win
+ Bob   (Player_2, O) : 0 wins
+========================================
+ 
+======================================================================
+CLIENT 2 SESSION, FIRST RUN (Bob) - killed mid-game
+======================================================================
+Connected to localhost (127.0.0.1:18081).
+=== Game started! You are Player_2 (O) vs Alice ===
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  +---------------+
+Waiting for Player_1 (Alice) to move...
+Alice played column 4 (move 1).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  +---------------+
+>>> Your Turn <<<
+Enter column (1-7) or q to quit: 5
+You played column 5 (move 2).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X O . . |
+  +---------------+
+Waiting for Player_1 (Alice) to move...
+Alice played column 4 (move 3).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  | . . . X O . . |
+  +---------------+
+>>> Your Turn <<<
+Enter column (1-7) or q to quit: 
+ 
+======================================================================
+CLIENT 2 SESSION, SECOND RUN (Bob) - same alias
+======================================================================
+Connected to localhost (127.0.0.1:18081).
+=== Reconnected! You are Player_2 (O) vs Alice - your game continues (move 3). ===
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  | . . . X O . . |
+  +---------------+
+================ SCORES ================
+ Alice (Player_1, X) : 0 wins
+ Bob   (Player_2, O) : 0 wins
+========================================
+>>> Your Turn <<<
+Enter column (1-7) or q to quit: 5
+You played column 5 (move 4).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  +---------------+
+Waiting for Player_1 (Alice) to move...
+Alice played column 4 (move 5).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  +---------------+
+>>> Your Turn <<<
+Enter column (1-7) or q to quit: 5
+You played column 5 (move 6).
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  +---------------+
+Waiting for Player_1 (Alice) to move...
+    1 2 3 4 5 6 7
+  +---------------+
+  | . . . . . . . |
+  | . . . . . . . |
+  | . . . X . . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  | . . . X O . . |
+  +---------------+
+*** GAME OVER: You lose. Better luck next time! ***
+================ SCORES ================
+ Alice (Player_1, X) : 1 win
+ Bob   (Player_2, O) : 0 wins
+========================================
+ 
+======================================================================
+SERVER LOG (note T16 drop, T17 reconnect)
+======================================================================
+05:11:22 INFO    [MainThread] INIT -> WAITING_FOR_PLAYERS (T1)
+05:11:22 INFO    [MainThread] Listening on 0.0.0.0:18081 (waiting for players)
+05:11:22 INFO    [client-127.0.0.1:37388] WAITING_FOR_PLAYERS -> WAITING_FOR_PLAYERS (T2)
+05:11:22 INFO    [client-127.0.0.1:37388] Player_1 (Alice) joined the lobby
+05:11:22 INFO    [client-127.0.0.1:37402] WAITING_FOR_PLAYERS -> GAME_START (T4)
+05:11:22 INFO    [client-127.0.0.1:37402] match: Player_1 (Alice) vs Player_2 (Bob)
+05:11:22 INFO    [client-127.0.0.1:37402] GAME_START -> PLAYER_TURN (T5)
+05:11:22 INFO    [client-127.0.0.1:37388] PLAYER_TURN -> EVALUATE_MOVE (T6)
+05:11:22 INFO    [client-127.0.0.1:37388] move 1: Player_1 (Alice) -> column 4 (row 5)
+05:11:22 INFO    [client-127.0.0.1:37388] EVALUATE_MOVE -> PLAYER_TURN (T9)
+05:11:22 INFO    [client-127.0.0.1:37402] PLAYER_TURN -> EVALUATE_MOVE (T6)
+05:11:22 INFO    [client-127.0.0.1:37402] move 2: Player_2 (Bob) -> column 5 (row 5)
+05:11:22 INFO    [client-127.0.0.1:37402] EVALUATE_MOVE -> PLAYER_TURN (T9)
+05:11:22 INFO    [client-127.0.0.1:37388] PLAYER_TURN -> EVALUATE_MOVE (T6)
+05:11:22 INFO    [client-127.0.0.1:37388] move 3: Player_1 (Alice) -> column 4 (row 4)
+05:11:22 INFO    [client-127.0.0.1:37388] EVALUATE_MOVE -> PLAYER_TURN (T9)
+05:11:22 INFO    [client-127.0.0.1:37402] Player_2 (Bob) closed the connection (EOF)
+05:11:22 INFO    [client-127.0.0.1:37402] Player_2 (Bob) is TEMPORARILY_DISCONNECTED; holding the game for 60 s
+05:11:22 INFO    [client-127.0.0.1:37402] PLAYER_TURN -> WAITING_RECONNECT (T16)
+05:11:23 INFO    [client-127.0.0.1:37404] Player_2 (Bob) reconnected from ('127.0.0.1', 37404)
+05:11:23 INFO    [client-127.0.0.1:37404] WAITING_RECONNECT -> PLAYER_TURN (T17)
+05:11:23 INFO    [client-127.0.0.1:37404] PLAYER_TURN -> EVALUATE_MOVE (T6)
+05:11:23 INFO    [client-127.0.0.1:37404] move 4: Player_2 (Bob) -> column 5 (row 4)
+05:11:23 INFO    [client-127.0.0.1:37404] EVALUATE_MOVE -> PLAYER_TURN (T9)
+05:11:23 INFO    [client-127.0.0.1:37388] PLAYER_TURN -> EVALUATE_MOVE (T6)
+05:11:23 INFO    [client-127.0.0.1:37388] move 5: Player_1 (Alice) -> column 4 (row 3)
+05:11:23 INFO    [client-127.0.0.1:37388] EVALUATE_MOVE -> PLAYER_TURN (T9)
+05:11:23 INFO    [client-127.0.0.1:37404] PLAYER_TURN -> EVALUATE_MOVE (T6)
+05:11:23 INFO    [client-127.0.0.1:37404] move 6: Player_2 (Bob) -> column 5 (row 3)
+05:11:23 INFO    [client-127.0.0.1:37404] EVALUATE_MOVE -> PLAYER_TURN (T9)
+05:11:23 INFO    [client-127.0.0.1:37388] PLAYER_TURN -> EVALUATE_MOVE (T6)
+05:11:23 INFO    [client-127.0.0.1:37388] move 7: Player_1 (Alice) -> column 4 (row 2)
+05:11:23 INFO    [client-127.0.0.1:37388] EVALUATE_MOVE -> GAME_OVER (T10)
+05:11:23 INFO    [client-127.0.0.1:37388] GAME OVER: WIN winner=Player_1 scores={'Player_1': 1, 'Player_2': 0}
+05:11:23 INFO    [client-127.0.0.1:37388] GAME_OVER -> CLEANUP (T14)
+05:11:23 INFO    [client-127.0.0.1:37388] CLEANUP -> WAITING_FOR_PLAYERS (T15)
+05:11:23 INFO    [client-127.0.0.1:37388] Player_1 (Alice) closed the connection (EOF)
+05:11:23 INFO    [client-127.0.0.1:37404] Player_2 (Bob) closed the connection (EOF)
+ 

@@ -129,5 +129,53 @@ class FsmTests(unittest.TestCase):
         self.assertIs(self.s.state, State.PLAYER_TURN)
 
 
+class ReconnectTransitionTests(unittest.TestCase):
+    """The Sprint 5 states and transitions T16-T20."""
+
+    def setUp(self):
+        self.s = GameSession(object(), object())
+        self.s.transition(State.PLAYER_TURN, "T5")
+
+    def test_drop_then_reconnect(self):
+        self.s.transition(State.WAITING_RECONNECT, "T16")
+        self.s.transition(State.PLAYER_TURN, "T17")
+        self.assertIs(self.s.state, State.PLAYER_TURN)
+
+    def test_second_drop_or_partial_return_stays_waiting(self):
+        self.s.transition(State.WAITING_RECONNECT, "T16")
+        self.s.transition(State.WAITING_RECONNECT, "T19")
+        self.assertIs(self.s.state, State.WAITING_RECONNECT)
+
+    def test_grace_expiry_forfeit_path(self):
+        self.s.transition(State.WAITING_RECONNECT, "T16")
+        self.s.transition(State.FORFEIT_HANDLING, "T18")
+        self.s.transition(State.GAME_OVER, "T13")
+        self.s.transition(State.CLEANUP, "T14")
+        self.assertTrue(self.s.is_over())
+
+    def test_abandoned_path(self):
+        self.s.transition(State.WAITING_RECONNECT, "T16")
+        self.s.transition(State.GAME_OVER, "T20")
+        self.s.transition(State.CLEANUP, "T14")
+        self.assertTrue(self.s.is_over())
+
+    def test_cannot_wait_for_reconnect_before_the_game_starts(self):
+        fresh = GameSession(object(), object())  # still GAME_START
+        with self.assertRaises(IllegalTransition):
+            fresh.transition(State.WAITING_RECONNECT, "T16")
+
+    def test_cannot_make_a_move_while_waiting(self):
+        self.s.transition(State.WAITING_RECONNECT, "T16")
+        with self.assertRaises(IllegalTransition):
+            self.s.transition(State.EVALUATE_MOVE, "T6")
+
+    def test_wrong_transition_id_rejected(self):
+        with self.assertRaises(IllegalTransition):
+            self.s.transition(State.WAITING_RECONNECT, "T17")
+
+    def test_last_move_starts_empty(self):
+        self.assertIsNone(self.s.last_move)
+
+
 if __name__ == "__main__":
     unittest.main()
