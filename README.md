@@ -187,8 +187,7 @@ sprint_5_degraded_network.pcap   Sprint 5  Wireshark capture under link impairme
 
 ## Video walkthrough
 
-Sprint 5 video (10 minutes maximum, own voice): **TODO: paste the video link here** (or see `sprint_5_video_walkthrough.mp4` if it is committed).
-
+Sprint 5 video (10 minutes maximum, own voice): [sprint_5_video_walkthrough.mp4](sprint_5_video_walkthrough.mp4)
 ## Known limitations
 
 - One match at a time; a third client gets `GAME_FULL`.

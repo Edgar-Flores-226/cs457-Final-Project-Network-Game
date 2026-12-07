@@ -260,7 +260,7 @@ course wants visible in Wireshark.
  
 ## Video walkthrough
 
-Video link: **TODO: paste the link here after uploading.**
+Video link: [sprint_5_video_walkthrough.mp4](sprint_5_video_walkthrough.mp4)
 
 ## Files in this submission
 
