@@ -2,8 +2,8 @@
 
 - **Student:** Edgar Flores
 - **Course:** CS 457
-- **Sprint:** 1
-- **Companion document:** `protocol_blueprint.md` (message formats, error codes, framing)
+- **Sprint:** 1 (updated in Sprint 5: see Section 9)
+- **Companion document:** `sprint_1_protocol.md` (message formats, error codes, framing)
 
 This FSM governs the **server-side game engine** for one Connect Four match between two TCP clients. Every received frame and every socket event is processed as an _event_ that is legal in some states and illegal in others. Nothing happens outside this machine.
 
@@ -23,6 +23,7 @@ then open the preview with Ctrl+Shift+V (Cmd+Shift+V on macOS). GitHub renders M
 - [6. Disconnect Handling (Orderly and Abrupt)](#6-disconnect-handling-orderly-and-abrupt)
 - [7. Implementation Skeleton (Dispatch Contract)](#7-implementation-skeleton-dispatch-contract)
 - [8. Test Scenarios Derived From This FSM (for later sprints)](#8-test-scenarios-derived-from-this-fsm-for-later-sprints)
+- [9. Sprint 5 Addendum: Stateful Reconnect](#9-sprint-5-addendum-stateful-reconnect-waiting_reconnect-t16-t20)
 
 ---
 
@@ -155,7 +156,7 @@ Steps 1-7 are performed in `PLAYER_TURN`; steps 8-10 in `EVALUATE_MOVE`. Because
 | `EVALUATE_MOVE`                             | `BrokenPipeError` while broadcasting            | T12 -> T13            | Survivor wins by forfeit                              |
 | Any in-game state, **both** players gone    | Both sockets fail                               | T11/T12 -> T13 -> T14 | `GAME_OVER` cannot be delivered; skip sends; clean up |
 
-**Orderly vs. abrupt, same machine:** A graceful `DISCONNECT` frame and a TCP RST both land on `FORFEIT_HANDLING`. The only difference is the log line (`reason=QUIT` vs. `ConnectionResetError`). Every send inside `GAME_OVER` is individually wrapped in `try/except` so that a dead survivor cannot crash the server mid-cleanup. See `protocol_blueprint.md` Section 8 for the EOF rule and exception list.
+**Orderly vs. abrupt, same machine:** A graceful `DISCONNECT` frame and a TCP RST both land on `FORFEIT_HANDLING`. The only difference is the log line (`reason=QUIT` vs. `ConnectionResetError`). Every send inside `GAME_OVER` is individually wrapped in `try/except` so that a dead survivor cannot crash the server mid-cleanup. See `sprint_1_protocol.md` Section 8 for the EOF rule and exception list.
 
 ---
 
@@ -205,3 +206,60 @@ Rules for the implementation:
 | 11  | Third client connects during a game              | Fatal `GAME_FULL`, game unaffected                   |
 | 12  | One message sent 1 byte at a time                | Reassembled correctly, same result as a single send  |
 | 13  | Three messages in a single `send()`              | All three processed in order                         |
+
+---
+
+## 9. Sprint 5 Addendum: Stateful Reconnect (`WAITING_RECONNECT`, T16-T20)
+
+**This addendum supersedes Section 6 and rows T11/T12 of Section 3 for _abrupt_ drops.** In Sprint 1 every disconnect forfeited at once. Since Sprint 5 only an **intentional** `DISCONNECT` message (the player typed `q`) forfeits immediately. An **abrupt** drop (EOF, `ConnectionResetError`, `BrokenPipeError`, timeout, or a bad frame) pauses the game for `RECONNECT_GRACE_S = 60` seconds so the player can rejoin.
+
+The FSM now has **nine** states: the eight above plus `WAITING_RECONNECT`. Each player also has a connection status (`CONNECTED` or `TEMPORARILY_DISCONNECTED`) that is separate from the game state.
+
+### 9.1 New state
+
+| State                  | Entry actions                                                                                                                                                                                                  | Events accepted                                                            | Illegal events                                                         |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------- | :--------------------------------------------------------------------- |
+| **WAITING_RECONNECT**  | Mark the dropped player `TEMPORARILY_DISCONNECTED`; keep board, scores, `active` and `move_number` in memory; start a 60 s `threading.Timer`; send the opponent a `STATE_UPDATE` with a `notice`. | `CONNECT` with the dropped player's alias; timer expiry; `DISCONNECT`/EOF from the opponent | `MOVE` from the connected player: non-fatal `ERROR WRONG_STATE` ("game is paused") |
+
+### 9.2 New and changed transitions
+
+| ID  | From              | Event / Condition                                                                         | Actions                                                                                     | To                |
+| :-- | :---------------- | :---------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ | :---------------- |
+| T16 | PLAYER_TURN       | Abrupt drop of either player (EOF, RST, `BrokenPipeError`, timeout, bad frame)            | Status = `TEMPORARILY_DISCONNECTED`; start grace timer; notify opponent                     | WAITING_RECONNECT |
+| T17 | WAITING_RECONNECT | Valid `CONNECT` with the same alias as the dropped player, and everyone is connected again | Bind the new socket to the same seat; cancel timer; send `STATE_RESUME` to both            | PLAYER_TURN       |
+| T18 | WAITING_RECONNECT | Grace timer expires (60 s) and the opponent is still connected                            | Dropped player forfeits; survivor wins; scores updated once                                 | FORFEIT_HANDLING  |
+| T19 | WAITING_RECONNECT | A second drop, or one player returns while the other is still away                        | Stay paused; restart or keep timers; send `STATE_RESUME` to whoever is connected           | WAITING_RECONNECT |
+| T20 | WAITING_RECONNECT | Grace expires with **both** players away, or the survivor quits while the other is away   | Abandon the game; nobody wins; scores unchanged; no `GAME_OVER` can be delivered           | GAME_OVER         |
+
+T11 still applies to an **intentional** `DISCONNECT` (and an abrupt drop during `GAME_START` is a forfeit, T12, because no state worth saving exists yet). T13 and T14 are unchanged: `FORFEIT_HANDLING -> GAME_OVER -> CLEANUP`.
+
+### 9.3 Diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> PLAYER_TURN
+    PLAYER_TURN --> EVALUATE_MOVE: T6 valid MOVE
+    EVALUATE_MOVE --> PLAYER_TURN: T9
+    EVALUATE_MOVE --> GAME_OVER: T10
+    PLAYER_TURN --> WAITING_RECONNECT: T16 abrupt drop
+    WAITING_RECONNECT --> PLAYER_TURN: T17 same alias rejoins
+    WAITING_RECONNECT --> FORFEIT_HANDLING: T18 60 s expired
+    WAITING_RECONNECT --> WAITING_RECONNECT: T19
+    WAITING_RECONNECT --> GAME_OVER: T20 abandoned
+    PLAYER_TURN --> FORFEIT_HANDLING: T11 quit message
+    FORFEIT_HANDLING --> GAME_OVER: T13
+    GAME_OVER --> CLEANUP: T14
+```
+
+### 9.4 Message legality in `WAITING_RECONNECT`
+
+| Client sends                        | Result                                                                          |
+| :---------------------------------- | :------------------------------------------------------------------------------ |
+| `CONNECT` (alias of the absent player) | Accepted: T17 (or T19 if the other player is also away)                      |
+| `CONNECT` (any other alias)         | Fatal `ERROR GAME_FULL`, socket closed                                          |
+| `MOVE`                              | Non-fatal `ERROR WRONG_STATE` (game paused); board and turn unchanged           |
+| `DISCONNECT`                        | Intentional quit: forfeit now (T18-style), or T20 if nobody else is connected   |
+
+### 9.5 Test scenarios added in Sprint 5
+
+`tests/test_reconnect.py` and `tests/test_ctrl_c.py` cover: drop during each player's turn; resume with identical board, turn and scores; opponent notice; grace expiry forfeit (T18); both players away (T20); stale timer after a rejoin (epoch counter); late EOF from the old socket ignored; `MOVE` while paused; Ctrl+C sends no `DISCONNECT`.

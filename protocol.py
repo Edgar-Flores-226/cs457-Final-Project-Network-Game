@@ -2,7 +2,7 @@
 
 Sprint 5 adds STATE_RESUME and an optional notice on STATE_UPDATE.
 
-Specification: docs/protocol_blueprint.md, Sections 3-6.  Only the message
+Specification: sprint_1_protocol.md, Sections 3-6.  Only the message
 types, field names and error codes defined there are used here.
 """
 import json

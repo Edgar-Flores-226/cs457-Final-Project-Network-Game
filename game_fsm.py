@@ -1,6 +1,6 @@
 """Connect Four rules and the server-side finite state machine.
 
-Specification: docs/fsm_specification.md.  This module never touches a
+Specification: sprint_1_fsm.md.  This module never touches a
 socket or a lock; it is pure game logic so it can be unit-tested directly.
 The threaded server (server.py) calls it while holding STATE_LOCK.
 """
@@ -14,7 +14,7 @@ log = logging.getLogger("fsm")
 
 
 class State(Enum):
-    """The eight FSM states from docs/fsm_specification.md."""
+    """The eight FSM states from sprint_1_fsm.md."""
 
     INIT = auto()
     WAITING_FOR_PLAYERS = auto()

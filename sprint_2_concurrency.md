@@ -2,8 +2,8 @@
 
 **Student:** Edgar Flores
 **Course:** CS 457 - Computer Networks and the Internet
-**Sprint:** 2
-**Companion documents:** `protocol_blueprint.md`, `fsm_specification.md`, `sequence_diagram.md`
+**Sprint:** 2 (updated in Sprint 5: see Section 13)
+**Companion documents:** `sprint_1_protocol.md`, `sprint_1_fsm.md`, `sequence_diagram.md`
 **Chosen model:** Option A - multi-threading (`threading.Thread`, one handler thread per connection, one `threading.Lock`)
 
 This document explains how the server handles two simultaneous clients without blocking, how shared game state is protected, how turns are enforced, how state updates and scores are broadcast, and why the design is free of race conditions and deadlocks. The Mermaid sequence diagrams that illustrate these flows are in `sequence_diagram.md`.
@@ -205,7 +205,7 @@ Without the lock, Player 2's thread could slip in between steps (1) and (3) and 
 
 ### 7.1 Validation Pipeline vs. Lock Boundary
 
-This is the Sprint 1 pipeline (`fsm_specification.md` Section 5.1), annotated with where the lock is held.
+This is the Sprint 1 pipeline (`sprint_1_fsm.md` Section 5.1), annotated with where the lock is held.
 
 | Step | Check                                             | Error code on failure                                       | Lock    |
 | :--- | :------------------------------------------------ | :---------------------------------------------------------- | :------ |
@@ -318,7 +318,7 @@ scoreboard = {
 }
 ```
 
-Scores persist across games for as long as the server process runs (each game ends with `CLEANUP`, which closes sockets but **keeps** the scoreboard, matching `fsm_specification.md` Section 2). They are lost when the server restarts; persistence to disk is out of scope.
+Scores persist across games for as long as the server process runs (each game ends with `CLEANUP`, which closes sockets but **keeps** the scoreboard, matching `sprint_1_fsm.md` Section 2). They are lost when the server restarts; persistence to disk is out of scope.
 
 ### 9.2 Update Rules (Exactly Once per Game)
 
@@ -471,3 +471,42 @@ For completeness, the alternative design would differ as follows. This is docume
 - State isolation comes from the single thread: handlers run to completion one at a time, so no lock is needed, but no handler may block or perform long work.
 - Writes need per-connection outbound buffers and `EVENT_WRITE` registration for partial sends.
 - The 10-second handshake/body timeouts become deadline timestamps checked each loop iteration.
+
+---
+
+## 13. Sprint 5 Addendum: Grace-Period Timers and Reconnect
+
+**Corrections to earlier sections.** Section 3.1 says there is "no timer thread". Since Sprint 5 that is no longer true: each abrupt drop starts one short-lived `threading.Timer` thread. The single-lock rule is unchanged.
+
+### 13.1 Thread inventory (Sprint 5)
+
+| Thread                     | Count                           | Created by                           | Runs                | Blocks in                      |
+| :------------------------- | :------------------------------ | :----------------------------------- | :------------------ | :----------------------------- |
+| Main / accept thread       | 1                               | `python3 server.py`                  | `accept_loop()`     | `accept()`                     |
+| Client handler thread      | 1 per connection (daemon)       | Main thread                          | `client_thread()`   | `recv()`                       |
+| **Grace timer thread**     | 0 or 1 per away player (daemon) | `_suspend_player_locked()` (T16/T19) | `_grace_expired()`  | `threading.Timer` wait only    |
+
+A timer thread takes `STATE_LOCK` and nothing else. It never calls `recv()`, so a silent client still cannot freeze the server.
+
+### 13.2 New shared state (all under `STATE_LOCK`)
+
+| Data                         | Lives in     | Purpose                                                                 |
+| :--------------------------- | :----------- | :---------------------------------------------------------------------- |
+| `player.status`              | `PlayerConn` | `CONNECTED` or `TEMPORARILY_DISCONNECTED`                               |
+| `player.sock`, `player.addr` | `PlayerConn` | Replaced on reconnect; the old socket becomes stale                     |
+| `player.disconnect_epoch`    | `PlayerConn` | Counter bumped on every drop so a stale timer can tell it is obsolete   |
+| `player.grace_timer`         | `PlayerConn` | The pending `Timer`, cancelled on a successful rejoin                   |
+
+### 13.3 Races introduced and how they are closed
+
+| Race                                              | Closed by                                                                                                              |
+| :------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------- |
+| Timer fires at the same moment the player rejoins | Both take `STATE_LOCK`. `_grace_expired` re-checks `status` and `disconnect_epoch` under the lock and returns if stale  |
+| Old connection's late EOF after a rejoin          | `on_client_disconnected(sock=...)` ignores the event if `player.sock is not sock`                                      |
+| Both players drop at once                         | First thread suspends its player; second finds the session in `WAITING_RECONNECT` and takes T19; expiry then takes T20 |
+| Timer and a quit message end the game together    | `finish_game_locked` / `_abandon_locked` are idempotent (`session.is_over()`), so scores change once                   |
+| `MOVE` from the connected player while paused     | Rejected with `WRONG_STATE` under the lock; no board change                                                           |
+
+### 13.4 Why still threads
+
+Adding a 60 s timeout would need a timer heap inside a `selectors` event loop. With threads, `threading.Timer` provides it directly, which is one reason Option A remained the right choice for Sprint 5.

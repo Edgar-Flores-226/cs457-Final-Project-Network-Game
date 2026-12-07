@@ -208,6 +208,21 @@ class RefusalTests(ServerTestCase):
         bob2 = self.reconnect("Bob")  # the real Bob still can
         expect_resume(bob2, you="Player_2")
 
+    def test_same_alias_from_another_ip_cannot_take_the_seat(self):
+        p1, p2 = self.start_game("Alice", "Bob")
+        p2.abort()
+        p1.expect_notice()
+        with srv.STATE_LOCK:  # pretend Bob originally came from elsewhere
+            away = srv.server.session.players["Player_2"]
+            real_addr = away.addr
+            away.addr = ("10.9.9.9", real_addr[1])
+        thief = self.reconnect("Bob")  # same alias, different address
+        thief.expect_error("GAME_FULL", fatal=True)
+        with srv.STATE_LOCK:  # the real owner comes back from his own IP
+            away.addr = real_addr
+        bob2 = self.reconnect("Bob")
+        expect_resume(bob2, you="Player_2")
+
     def test_connected_player_cannot_be_hijacked(self):
         p1, p2 = self.start_game("Alice", "Bob")
         imposter = self.reconnect("Alice")  # Alice is still connected

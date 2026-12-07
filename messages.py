@@ -1,4 +1,4 @@
-"""Builders for every C4P v1 message (docs/protocol_blueprint.md, Sec. 5).
+"""Builders for every C4P v1 message (sprint_1_protocol.md, Sec. 5).
 
 Each builder returns the complete 4-key envelope as a dict.  Field names and
 nesting match the blueprint exactly.

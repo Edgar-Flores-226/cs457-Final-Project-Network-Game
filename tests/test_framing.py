@@ -1,4 +1,4 @@
-"""Unit tests for framing.py (docs/protocol_blueprint.md, Section 2)."""
+"""Unit tests for framing.py (sprint_1_protocol.md, Section 2)."""
 import socket
 import struct
 import threading

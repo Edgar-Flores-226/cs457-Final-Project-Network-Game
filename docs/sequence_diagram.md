@@ -2,12 +2,12 @@
 
 **Student:** Edgar Flores
 **Course:** CS 457 - Computer Networks and the Internet
-**Sprint:** 2
-**Companion documents:** `concurrency_design.md` (lock rules, race analysts), `protocol_blueprint.md` (messages), `fsm_specification.md` (states)
+**Sprint:** 2 (diagram 7 added in Sprint 5)
+**Companion documents:** `sprint_2_concurrency.md` (lock rules, race analysts), `sprint_1_protocol.md` (messages), `sprint_1_fsm.md` (states)
 
 All diagrams use Mermaid `sequenceDiagram` syntax and render natively on GitHub.
 
-**How to read them:** `Client 1` and `Client 2` are the two players. `Handler Thread 1/2` are the per-connection server threads from `concurrency_design.md`. `Game State` stands for the shared data guarded by `STATE_LOCK` (board, active player, scoreboard). A message arrow from a handler thread to a client is a write on that client's socket, always performed while holding `STATE_LOCK`.
+**How to read them:** `Client 1` and `Client 2` are the two players. `Handler Thread 1/2` are the per-connection server threads from `sprint_2_concurrency.md`. `Game State` stands for the shared data guarded by `STATE_LOCK` (board, active player, scoreboard). A message arrow from a handler thread to a client is a write on that client's socket, always performed while holding `STATE_LOCK`.
 
 **Difference from the assignment's example diagram:** the example shows `MOVE (row: 0, col: 2)`. This project's protocol (Sprint 1) sends only `col`, because gravity determines the row and the server computes it. The diagrams below use the real protocol messages.
 
@@ -18,6 +18,7 @@ All diagrams use Mermaid `sequenceDiagram` syntax and render natively on GitHub.
 - [3. Simultaneous Requests: Out-of-Turn Move Racing a Valid Move](#3-simultaneous-requests-out-of-turn-move-racing-a-valid-move)
 - [4. Game-Ending Move, Score Update, and Score Broadcast](#4-game-ending-move-score-update-and-score-broadcast)
 - [5. Abrupt Disconnect and Forfeit](#5-abrupt-disconnect-and-forfeit)
+- [7. Sprint 5: Abrupt Drop, Grace Period and Stateful Reconnect](#7-sprint-5-abrupt-drop-grace-period-and-stateful-reconnect)
 - [6. Traceability to the Sprint 2 Acceptance Criteria](#6-traceability-to-the-sprint-2-acceptance-criteria)
 
 ## 1. Connection Setup and Matchmaking (Two Simultaneous Clients)
@@ -61,7 +62,7 @@ sequenceDiagram
 
 1. The main thread accepts each TCP connection and immediately hands it to a new handler thread, so it is always free to accept the next one.
 2. Each handler thread reads and validates `CONNECT` on its own, without any lock (FSM steps 1-4).
-3. Registration happens under `STATE_LOCK`. Whichever thread takes the lock first with an empty lobby becomes `Player_1` (race R3 in `concurrency_design.md`).
+3. Registration happens under `STATE_LOCK`. Whichever thread takes the lock first with an empty lobby becomes `Player_1` (race R3 in `sprint_2_concurrency.md`).
 4. The second `CONNECT` creates a fresh `GameSession`, assigns roles, and sends a personalised `GAME_START` to both clients (FSM T4, T5). Player 2's thread performs both sends, so Player 1's thread does not need to be woken.
 
 ## 2. Move, Server Validation, and State Broadcast
@@ -216,7 +217,7 @@ sequenceDiagram
 
 **Narrative**
 
-1. A crash produces no `DISCONNECT` frame. The server learns of it only from EOF (`b""`) or a socket exception in the dead player's own thread (`protocol_blueprint.md` Section 8). A graceful `DISCONNECT` frame follows the same path from the lock onward.
+1. A crash produces no `DISCONNECT` frame. The server learns of it only from EOF (`b""`) or a socket exception in the dead player's own thread (`sprint_1_protocol.md` Section 8). A graceful `DISCONNECT` frame follows the same path from the lock onward.
 2. The thread that detects the loss takes `STATE_LOCK`, so it cannot interleave with a move being processed by the other thread (race R5).
 3. `finish_game_locked()` records the forfeit, sends `GAME_OVER` (`FORFEIT`) to the survivor inside its own `try/except` (the survivor may also be gone), and shuts down both sockets.
 4. If both players drop at once, whichever thread gets the lock first finishes the game and the other finds the session already over, so there is no double `GAME_OVER` and no double scoring (race R6).
@@ -226,9 +227,52 @@ sequenceDiagram
 | Acceptance criterion                                                              | Where it is shown                                                                   |
 | :-------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
 | At least 2 simultaneous clients without blocking the main loop                    | Diagram 1 (accept loop spawns threads; handlers block independently)                |
-| Thread safety / mutex locking documented                                          | `concurrency_design.md` Sections 4-6; lock acquire/release visible in every diagram |
-| Turn enforcement prevents out-of-turn corruption                                  | Diagrams 2 and 3; invariants I1-I5 in `concurrency_design.md` Section 7.3           |
+| Thread safety / mutex locking documented                                          | `sprint_2_concurrency.md` Sections 4-6; lock acquire/release visible in every diagram |
+| Turn enforcement prevents out-of-turn corruption                                  | Diagrams 2 and 3; invariants I1-I5 in `sprint_2_concurrency.md` Section 7.3           |
 | Diagram shows move requests, server validation, and simultaneous state broadcasts | Diagrams 2, 3, and 4 (`par` blocks for both clients)                                |
-| Both clients receive state updates synchronously                                  | Diagrams 2 and 4; guarantee analysis in `concurrency_design.md` Section 8.2         |
-| Score storage and broadcast on round completion                                   | Diagram 4 and `concurrency_design.md` Section 9                                     |
+| Both clients receive state updates synchronously                                  | Diagrams 2 and 4; guarantee analysis in `sprint_2_concurrency.md` Section 8.2         |
+| Score storage and broadcast on round completion                                   | Diagram 4 and `sprint_2_concurrency.md` Section 9                                     |
 | Abrupt and orderly disconnects handled                                            | Diagram 5                                                                           |
+
+## 7. Sprint 5: Abrupt Drop, Grace Period and Stateful Reconnect
+
+**Diagram 5 is superseded for abrupt drops.** Since Sprint 5 the server pauses the game instead of forfeiting. An intentional `DISCONNECT` (player types `q`) still follows Diagram 5.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C1 as Client 1 Alice
+    participant T1 as Handler Thread 1
+    participant GS as Game State (STATE_LOCK)
+    participant TM as Grace Timer
+    participant T2 as Handler Thread 2
+    actor C2 as Client 2 Bob
+
+    Note over GS: PLAYER_TURN, board, scores and turn in memory
+    C2--xT2: Ctrl+C on Bob: TCP RST, no DISCONNECT frame
+    T2->>GS: acquire STATE_LOCK
+    Note over GS: Bob = TEMPORARILY_DISCONNECTED<br/>PLAYER_TURN to WAITING_RECONNECT (T16)
+    GS->>TM: start 60 s timer (epoch 1)
+    T2-->>C1: STATE_UPDATE with notice (Bob disconnected, waiting 60 s)
+    T2->>GS: release STATE_LOCK
+    C1->>T1: MOVE (while paused)
+    T1-->>C1: ERROR WRONG_STATE (game paused)
+    Note over C2: Bob re-runs client.py with the same alias
+    C2->>T2: CONNECT alias Bob (new socket)
+    T2->>GS: acquire STATE_LOCK
+    Note over GS: alias matches the away seat<br/>bind new socket, cancel timer<br/>WAITING_RECONNECT to PLAYER_TURN (T17)
+    par STATE_RESUME to both
+        T2-->>C2: STATE_RESUME (board, scores, next_turn, move_number)
+    and
+        T2-->>C1: STATE_RESUME (opponent_connected = true)
+    end
+    T2->>GS: release STATE_LOCK
+    Note over GS,TM: If 60 s pass first, the timer takes STATE_LOCK,<br/>sees the player is still away and the epoch matches,<br/>and forfeits Bob (T18)
+```
+
+**Narrative**
+
+1. Ctrl+C on the client calls `abort_connection()`, which sets `SO_LINGER (1, 0)` so `close()` sends a TCP RST. The server sees `ConnectionResetError` (`[Errno 104]`), not a `DISCONNECT` frame.
+2. The seat, board, scores, turn and move number stay in memory. Only the socket is lost.
+3. A rejoin is a normal `CONNECT`. The server matches the alias to the away seat, so no new request message exists.
+4. A timer that fires after a rejoin is harmless: it re-checks the player's status and epoch under the lock and returns.

@@ -49,7 +49,7 @@ python3 client.py -i localhost -p 8080 -a Alice
 - `-a` is optional; without it the client asks for a name before connecting.
 - Add `--debug` to either program to log every frame (4-byte header plus JSON body).
 - During your turn type a column `1`-`7`, or `q` to quit (quitting forfeits).
-- `Ctrl+C` on the server shuts it down; `Ctrl+C` on a client disconnects cleanly.
+- `Ctrl+C` on the server shuts it down; `Ctrl+C` on a client drops the connection abruptly (Sprint 5): the game pauses and the player can rejoin within 60 s with the same alias (see `README.md`).
 DNS failure example (graceful, exit code 1, no traceback):
  
 ```bash
@@ -91,7 +91,7 @@ Or capture it by hand for a screenshot: run the server in one terminal and a cli
 | Race analysis R1-R9                                      | `tests/test_server.py` (`ConcurrencyTests`, `GameEndTests`)                         |
 | Scoreboard and score broadcast                           | `record_result_locked`, `finish_game_locked`, `GAME_OVER.scores`                    |
  
-The server logs every FSM transition with its ID, for example `EVALUATE_MOVE -> PLAYER_TURN (T9)`, so the running server can be compared directly with `fsm_specification.md`.
+The server logs every FSM transition with its ID, for example `EVALUATE_MOVE -> PLAYER_TURN (T9)`, so the running server can be compared directly with `sprint_1_fsm.md`.
  
 ## 5. Sprint 3 Rubric Checklist
  

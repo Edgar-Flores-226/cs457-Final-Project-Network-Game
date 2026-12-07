@@ -2,9 +2,9 @@
 """Connect Four game server (C4P v1) - Sprints 3 and 5.
 
 Design documents:
-  docs/protocol_blueprint.md   wire format, message types, error codes
-  docs/fsm_specification.md    state machine (T1-T20) and validation order
-  docs/concurrency_design.md   threading model and locking rules
+  sprint_1_protocol.md   wire format, message types, error codes
+  sprint_1_fsm.md    state machine (T1-T20) and validation order
+  sprint_2_concurrency.md   threading model and locking rules
 
 Concurrency summary (Option A, multi-threading)
   * The main thread only calls accept() and starts a thread per connection.
@@ -410,13 +410,17 @@ def register_player(conn: socket.socket, addr,
     Whichever thread gets the lock first with an empty lobby becomes
     Player_1; the next becomes Player_2 and starts the game.  If a game is
     running, the client may only take a seat that is TEMPORARILY_DISCONNECTED
-    under the same alias (a reconnect); anyone else is refused.
+    under the same alias and from the same IP address (a reconnect); anyone
+    else is refused.
     """
     with STATE_LOCK:
         session = server.session
         if session is not None:
+            # Same alias AND same client IP: a stranger who merely guesses
+            # the alias cannot take over a dropped player's seat.
             away = [p for p in session.players.values()
-                    if not p.is_connected and p.alias == alias]
+                    if not p.is_connected and p.alias == alias
+                    and p.addr[0] == addr[0]]
             if away:  # T17 / T19: a dropped player is coming back
                 return _reconnect_locked(session, away[0], conn, addr)
             _send_quiet(conn, build_error(
@@ -470,7 +474,7 @@ def handle_move(player: PlayerConn, msg: dict,
                 sock: socket.socket) -> None:
     """Validate and apply a MOVE (state-dependent checks 5-9, then commit).
 
-    Order of checks follows docs/fsm_specification.md Section 5.1.  Errors
+    Order of checks follows sprint_1_fsm.md Section 5.1.  Errors
     never change the board and never pass the turn.
     """
     with STATE_LOCK:

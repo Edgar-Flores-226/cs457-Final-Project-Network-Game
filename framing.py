@@ -1,6 +1,6 @@
 """C4P v1 wire framing: 4-byte big-endian length prefix + UTF-8 JSON body.
 
-Specification: docs/protocol_blueprint.md, Section 2.
+Specification: sprint_1_protocol.md, Section 2.
 
 TCP is a byte stream, so one recv() may return half a message or several
 messages.  Every function here therefore reads *exactly* the number of bytes

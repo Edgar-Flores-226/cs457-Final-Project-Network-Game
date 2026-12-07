@@ -7,7 +7,7 @@
 - **Target domain:** `server.flores.edu`
 - **Language:** Python 3.9
 
-This document is the single source of truth for every byte exchanged between the Connect Four client and server. All code (and all AI-generated code, see `ai_prompts.md`) must conform to it. The server-side state machine is specified in `fsm_specification.md`.
+This document is the single source of truth for every byte exchanged between the Connect Four client and server. All code (and all AI-generated code, see `ai_prompts.md`) must conform to it. The server-side state machine is specified in `sprint_1_fsm.md`.
 
 Keywords **MUST**, **MUST NOT**, and **MAY** are used in the RFC 2119 sense.
 
@@ -541,3 +541,66 @@ except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, TimeoutEr
 | `BODY_TIMEOUT_S`          | `10`                         |
 | `ROWS` x `COLS`           | `6` x `7`                    |
 | `EMPTY / P1 / P2 symbols` | `"."` / `"X"` / `"O"`        |
+
+---
+
+## 10. Sprint 5 Addendum: `STATE_RESUME`, STATE_UPDATE `notice`, Reconnect Rules
+
+**This addendum supersedes Section 8.3 ("treat as departure = forfeit") for abrupt drops.** The protocol version stays `1`. Sprint 5 adds one message type and one optional field.
+
+### 10.1 Message type 9: `STATE_RESUME` (Server -> Client)
+
+Sent to a player right after a (re)connection and to the opponent when the game continues. It is a full, personalised snapshot, so the client needs no history to redraw the game.
+
+| Field (in `payload`)  | Type          | Meaning                                                              |
+| :-------------------- | :------------ | :------------------------------------------------------------------- |
+| `you`                 | string        | `Player_1` or `Player_2` (the seat that was re-bound)                |
+| `symbol`              | string        | `X` or `O`                                                           |
+| `opponent_alias`      | string        | Opponent's alias                                                     |
+| `board`               | 6 strings     | Same 6x7 row encoding as `GAME_START` / `STATE_UPDATE`               |
+| `scores`              | object        | Win counts for both seats                                            |
+| `next_turn`           | string        | Whose turn it is                                                     |
+| `move_number`         | int           | Moves played so far                                                  |
+| `last_move`           | object / null | `{player_id, row, col}` or `null` if no move yet                     |
+| `opponent_connected`  | bool          | `false` if the opponent is also away (game stays paused)             |
+
+Example (shortened):
+
+```json
+{"msg_type": "STATE_RESUME", "player_id": "SERVER",
+ "payload": {"you": "Player_2", "symbol": "O", "opponent_alias": "Alice",
+             "board": ["......." , "......." , "......." , "......." , "...X..." , "...XO.."],
+             "scores": {"Player_1": 0, "Player_2": 0}, "next_turn": "Player_2",
+             "move_number": 3, "last_move": {"player_id": "Player_1", "row": 4, "col": 3},
+             "opponent_connected": true},
+ "timestamp": "..."}
+```
+
+### 10.2 `STATE_UPDATE` optional `notice`
+
+`STATE_UPDATE` may carry an extra string `payload.notice`, for example `"Player_2 (Bob) disconnected. Waiting for reconnect (60 s)..."`. Clients print it. Clients that ignore it still work.
+
+### 10.3 Reconnect rules
+
+1. An **abrupt** drop does not end the game (FSM T16). An intentional `DISCONNECT` still forfeits at once.
+2. The dropped player re-runs `python3 client.py -i server.flores.edu -p 8080 -a <same alias>` and sends a normal `CONNECT`. No new message type is needed for the request.
+3. If a game is running, the server accepts a `CONNECT` only when its alias matches a `TEMPORARILY_DISCONNECTED` seat (and, since the Sprint 5 hardening, when it comes from the same client IP). Any other `CONNECT` gets fatal `ERROR GAME_FULL`.
+4. After re-binding, the server sends `STATE_RESUME` to every connected player, then play continues with the same board, turn, move number and scores.
+5. The grace period is `RECONNECT_GRACE_S = 60` seconds. When it expires the opponent wins by `FORFEIT`.
+
+### 10.4 Updated server behavior table (replaces the in-game row of Section 8.3)
+
+| Server state when detected                                | Intentional `DISCONNECT`          | Abrupt drop (EOF, RST, `BrokenPipeError`, timeout, bad frame)   |
+| :-------------------------------------------------------- | :-------------------------------- | :-------------------------------------------------------------- |
+| `WAITING_FOR_PLAYERS`                                     | Remove from lobby (T3)            | Remove from lobby (T3)                                          |
+| `GAME_START`                                              | Forfeit (T12)                     | Forfeit (T12)                                                   |
+| `PLAYER_TURN`                                             | Forfeit (T11)                     | Pause for 60 s (T16)                                            |
+| `WAITING_RECONNECT` (the other player drops or quits)     | Forfeit, or abandon if none left  | T19 (still paused) or T20 (abandon)                             |
+
+### 10.5 New constant
+
+| Constant            | Value |
+| :------------------ | :---- |
+| `RECONNECT_GRACE_S` | `60`  |
+
+Closed vocabulary is now **9 message types**; the 14 error codes are unchanged (`WRONG_STATE` and `GAME_FULL` are reused).
